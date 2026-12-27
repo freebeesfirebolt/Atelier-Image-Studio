@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Upscale",
+  "description": "Offline-capable AI Image Upscaler & Studio with 2x, 4x, and tiled 16x enhancement, portrait clarity, background removal, before/after comparison, and five switchable editorial color themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
