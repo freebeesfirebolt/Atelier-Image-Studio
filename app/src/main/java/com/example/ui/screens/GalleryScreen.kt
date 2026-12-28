@@ -60,7 +60,6 @@ import com.example.core.upscale.formatFileSize
 import com.example.data.local.UpscaleHistoryEntity
 import com.example.ui.components.CheckerboardBackground
 import com.example.ui.components.EditorialBadge
-import com.example.ui.theme.AccentThemePreset
 import com.example.ui.theme.AtelierThemeTokens
 import com.example.ui.theme.PaletteDeepNavy
 import com.example.ui.theme.PaletteWarmCream
@@ -80,10 +79,8 @@ fun GalleryScreen(
 ) {
     var pendingDeleteItem by remember { mutableStateOf<UpscaleHistoryEntity?>(null) }
     val totalBytes = remember(items) { items.sumOf { it.fileSizeBytes } }
-    val isParchmentLight = AtelierThemeTokens.colors.preset == AccentThemePreset.WARM_PARCHMENT &&
-        !AtelierThemeTokens.colors.isDark
-    val accentColor = if (isParchmentLight) AtelierThemeTokens.colors.accentColor else MaterialTheme.colorScheme.primary
-    val onAccentColor = if (isParchmentLight) PaletteWarmCream else MaterialTheme.colorScheme.onPrimary
+    val accentColor = MaterialTheme.colorScheme.primary
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
 
     Box(
         modifier = modifier.fillMaxSize(),

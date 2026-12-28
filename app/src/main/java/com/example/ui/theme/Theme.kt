@@ -11,13 +11,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
 
 @Immutable
 data class AtelierExtendedColors(
     val preset: AccentThemePreset,
+    val useCustomColors: Boolean,
     val isDark: Boolean,
+    val interfaceColor: Color,
+    val buttonAccentColor: Color,
     val elevatedCard: Color,
     val cardBorder: Color,
     val accentColor: Color,
@@ -31,141 +37,196 @@ data class AtelierExtendedColors(
 val LocalAtelierColors = staticCompositionLocalOf {
     AtelierExtendedColors(
         preset = AccentThemePreset.ROYAL_MAROON,
+        useCustomColors = false,
         isDark = false,
-        elevatedCard = LightCardSurface,
-        cardBorder = LightOutlineSubtle,
-        accentColor = PaletteCrimson,
-        onAccentColor = PaletteWarmCream,
-        secondaryText = LightSecondaryText,
+        interfaceColor = PaletteWarmCream,
+        buttonAccentColor = PaletteRoyalMaroon,
+        elevatedCard = Color(0xFFFFF8EB),
+        cardBorder = Color(0xFFE6D6B7),
+        accentColor = PaletteRoyalMaroon,
+        onAccentColor = InkLight,
+        secondaryText = Color(0xFF3E5E72),
         checkerA = CheckerLightA,
         checkerB = CheckerLightB,
         highContrastButtonBorder = null
     )
 }
 
-private fun contrastingOnColor(background: Color): Color {
-    return if (background.luminance() > 0.45f) PaletteDeepNavy else PaletteWarmCream
+private fun contrastRatio(a: Color, b: Color): Float {
+    val l1 = a.luminance()
+    val l2 = b.luminance()
+    val bright = max(l1, l2)
+    val dark = min(l1, l2)
+    return (bright + 0.05f) / (dark + 0.05f)
 }
 
+fun contrastingTextColor(background: Color): Color {
+    return if (contrastRatio(background, InkDark) >= contrastRatio(background, InkLight)) {
+        InkDark
+    } else {
+        InkLight
+    }
+}
+
+/**
+ * Builds the reactive Material 3 color scheme where:
+ *  - interfaceColor (Primary) drives the overall app background, cards, bars, and borders.
+ *  - buttonAccent (Secondary) drives all primary buttons, switches, sliders, chips, nav indicator, and accents.
+ */
 fun buildAtelierColorScheme(
     preset: AccentThemePreset,
-    darkTheme: Boolean
+    darkTheme: Boolean,
+    useCustomColors: Boolean = false,
+    customPrimaryColor: Long = 0xFFFDF0D5L,
+    customSecondaryColor: Long = 0xFF780000L
 ): Pair<ColorScheme, AtelierExtendedColors> {
-    // Ensure high contrast when primary blends into canvas (e.g., Warm Parchment on Light, Midnight Navy on Dark)
-    val effectivePrimary = when {
-        preset == AccentThemePreset.WARM_PARCHMENT && !darkTheme -> PaletteWarmCream
-        preset == AccentThemePreset.MIDNIGHT_NAVY && darkTheme -> PaletteSteelBlue
-        else -> preset.primary
-    }
-
-    val effectiveSecondary = when {
-        preset == AccentThemePreset.CRIMSON_STUDIO && darkTheme -> PaletteSteelBlue
-        preset == AccentThemePreset.WARM_PARCHMENT && darkTheme -> PaletteSteelBlue
-        else -> preset.secondary
-    }
-
-    val onPrimary = if (preset == AccentThemePreset.WARM_PARCHMENT) {
-        PaletteDeepNavy
+    val interfaceColor = if (useCustomColors) {
+        Color(customPrimaryColor or 0xFF000000L)
     } else {
-        contrastingOnColor(effectivePrimary)
+        if (darkTheme) preset.darkInterface else preset.lightInterface
     }
 
-    val onSecondary = contrastingOnColor(effectiveSecondary)
-    val effectiveAccent = if (preset == AccentThemePreset.STEEL_HORIZON && darkTheme) {
-        PaletteCrimson
+    val buttonAccent = if (useCustomColors) {
+        Color(customSecondaryColor or 0xFF000000L)
     } else {
-        preset.accent
-    }
-    val onAccent = contrastingOnColor(effectiveAccent)
-
-    val buttonBorder = when {
-        preset == AccentThemePreset.WARM_PARCHMENT && !darkTheme -> PaletteDeepNavy.copy(alpha = 0.28f)
-        preset == AccentThemePreset.MIDNIGHT_NAVY && darkTheme -> PaletteWarmCream.copy(alpha = 0.22f)
-        else -> null
+        if (darkTheme) preset.darkAccent else preset.lightAccent
     }
 
-    val scheme = if (darkTheme) {
-        val primaryContainer = effectivePrimary.copy(alpha = 0.26f)
+    val isEffectivelyDark = interfaceColor.luminance() < 0.42f
+    val onCanvas = contrastingTextColor(interfaceColor)
+    val onButton = contrastingTextColor(buttonAccent)
+
+    // Derive cohesive surface hierarchy straight from the chosen interface color
+    val elevatedCard = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.White, 0.075f)
+    } else {
+        lerp(interfaceColor, Color.White, 0.48f)
+    }
+    val surfaceHigh = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.White, 0.14f)
+    } else {
+        lerp(interfaceColor, Color.Black, 0.055f)
+    }
+    val surfaceHighest = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.White, 0.21f)
+    } else {
+        lerp(interfaceColor, Color.Black, 0.095f)
+    }
+    val surfaceLowest = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.Black, 0.25f)
+    } else {
+        lerp(interfaceColor, Color.White, 0.72f)
+    }
+    val outlineColor = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.White, 0.26f)
+    } else {
+        lerp(interfaceColor, Color.Black, 0.19f)
+    }
+    val outlineSubtle = if (isEffectivelyDark) {
+        lerp(interfaceColor, Color.White, 0.15f)
+    } else {
+        lerp(interfaceColor, Color.Black, 0.11f)
+    }
+    val secondaryText = lerp(onCanvas, interfaceColor, 0.34f)
+
+    // If the user picks an accent that closely matches the interface color, add a subtle button rim
+    val buttonBorder = if (contrastRatio(buttonAccent, interfaceColor) < 1.35f) {
+        onCanvas.copy(alpha = 0.32f)
+    } else {
+        null
+    }
+
+    val containerAlpha = if (isEffectivelyDark) 0.28f else 0.15f
+    val primaryContainer = lerp(interfaceColor, buttonAccent, containerAlpha)
+    val onPrimaryContainer = if (contrastRatio(buttonAccent, primaryContainer) >= 3.2f) {
+        buttonAccent
+    } else {
+        onCanvas
+    }
+
+    val supportingSecondary = if (useCustomColors) {
+        lerp(buttonAccent, onCanvas, 0.20f)
+    } else {
+        preset.secondaryHighlight
+    }
+    val onSupportingSecondary = contrastingTextColor(supportingSecondary)
+    val errorColor = if (isEffectivelyDark) Color(0xFFFF7A7A) else PaletteCrimson
+
+    val scheme = if (isEffectivelyDark) {
         darkColorScheme(
-            primary = effectivePrimary,
-            onPrimary = onPrimary,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = PaletteWarmCream,
-            secondary = effectiveSecondary,
-            onSecondary = onSecondary,
-            secondaryContainer = DarkSurfaceHigh,
-            onSecondaryContainer = PaletteWarmCream,
-            tertiary = effectiveAccent,
-            onTertiary = onAccent,
-            tertiaryContainer = effectiveAccent.copy(alpha = 0.24f),
-            onTertiaryContainer = PaletteWarmCream,
-            background = DarkCanvas,
-            onBackground = PaletteWarmCream,
-            surface = DarkCanvas,
-            onSurface = PaletteWarmCream,
-            surfaceVariant = DarkSurfaceHigh,
-            onSurfaceVariant = DarkSecondaryText,
-            surfaceContainerLowest = Color(0xFF041C2A),
-            surfaceContainerLow = DarkCardSurface,
-            surfaceContainer = DarkCardSurface,
-            surfaceContainerHigh = DarkSurfaceHigh,
-            surfaceContainerHighest = Color(0xFF144562),
-            outline = DarkOutline,
-            outlineVariant = DarkOutlineSubtle,
-            error = Color(0xFFFF6B6B),
-            onError = PaletteDeepNavy
-        )
-    } else {
-        val primaryContainer = when (preset) {
-            AccentThemePreset.WARM_PARCHMENT -> Color(0xFFF3E2BE)
-            else -> effectivePrimary.copy(alpha = 0.12f)
-        }
-        val onPrimaryContainer = if (preset == AccentThemePreset.WARM_PARCHMENT) {
-            PaletteDeepNavy
-        } else {
-            effectivePrimary
-        }
-        lightColorScheme(
-            primary = effectivePrimary,
-            onPrimary = onPrimary,
+            primary = buttonAccent,
+            onPrimary = onButton,
             primaryContainer = primaryContainer,
             onPrimaryContainer = onPrimaryContainer,
-            secondary = effectiveSecondary,
-            onSecondary = onSecondary,
-            secondaryContainer = LightSurfaceHigh,
-            onSecondaryContainer = PaletteDeepNavy,
-            tertiary = effectiveAccent,
-            onTertiary = onAccent,
-            tertiaryContainer = effectiveAccent.copy(alpha = 0.13f),
-            onTertiaryContainer = effectiveAccent,
-            background = LightCanvas,
-            onBackground = PaletteDeepNavy,
-            surface = LightCanvas,
-            onSurface = PaletteDeepNavy,
-            surfaceVariant = LightSurfaceHigh,
-            onSurfaceVariant = LightSecondaryText,
-            surfaceContainerLowest = Color(0xFFFFFCF5),
-            surfaceContainerLow = LightCardSurface,
-            surfaceContainer = LightCardSurface,
-            surfaceContainerHigh = LightSurfaceHigh,
-            surfaceContainerHighest = Color(0xFFEEDBB8),
-            outline = LightOutline,
-            outlineVariant = LightOutlineSubtle,
-            error = PaletteCrimson,
-            onError = PaletteWarmCream
+            secondary = supportingSecondary,
+            onSecondary = onSupportingSecondary,
+            secondaryContainer = surfaceHigh,
+            onSecondaryContainer = onCanvas,
+            tertiary = buttonAccent,
+            onTertiary = onButton,
+            tertiaryContainer = primaryContainer,
+            onTertiaryContainer = onPrimaryContainer,
+            background = interfaceColor,
+            onBackground = onCanvas,
+            surface = interfaceColor,
+            onSurface = onCanvas,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = secondaryText,
+            surfaceContainerLowest = surfaceLowest,
+            surfaceContainerLow = elevatedCard,
+            surfaceContainer = elevatedCard,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            outline = outlineColor,
+            outlineVariant = outlineSubtle,
+            error = errorColor,
+            onError = contrastingTextColor(errorColor)
+        )
+    } else {
+        lightColorScheme(
+            primary = buttonAccent,
+            onPrimary = onButton,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = supportingSecondary,
+            onSecondary = onSupportingSecondary,
+            secondaryContainer = surfaceHigh,
+            onSecondaryContainer = onCanvas,
+            tertiary = buttonAccent,
+            onTertiary = onButton,
+            tertiaryContainer = primaryContainer,
+            onTertiaryContainer = onPrimaryContainer,
+            background = interfaceColor,
+            onBackground = onCanvas,
+            surface = interfaceColor,
+            onSurface = onCanvas,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = secondaryText,
+            surfaceContainerLowest = surfaceLowest,
+            surfaceContainerLow = elevatedCard,
+            surfaceContainer = elevatedCard,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            outline = outlineColor,
+            outlineVariant = outlineSubtle,
+            error = errorColor,
+            onError = contrastingTextColor(errorColor)
         )
     }
 
     val extended = AtelierExtendedColors(
         preset = preset,
-        isDark = darkTheme,
-        elevatedCard = if (darkTheme) DarkCardSurface else LightCardSurface,
-        cardBorder = if (darkTheme) DarkOutlineSubtle else LightOutlineSubtle,
-        accentColor = effectiveAccent,
-        onAccentColor = onAccent,
-        secondaryText = if (darkTheme) DarkSecondaryText else LightSecondaryText,
-        checkerA = if (darkTheme) CheckerDarkA else CheckerLightA,
-        checkerB = if (darkTheme) CheckerDarkB else CheckerLightB,
+        useCustomColors = useCustomColors,
+        isDark = isEffectivelyDark,
+        interfaceColor = interfaceColor,
+        buttonAccentColor = buttonAccent,
+        elevatedCard = elevatedCard,
+        cardBorder = outlineSubtle,
+        accentColor = buttonAccent,
+        onAccentColor = onButton,
+        secondaryText = secondaryText,
+        checkerA = if (isEffectivelyDark) CheckerDarkA else CheckerLightA,
+        checkerB = if (isEffectivelyDark) CheckerDarkB else CheckerLightB,
         highContrastButtonBorder = buttonBorder
     )
 
@@ -183,9 +244,18 @@ val AtelierShapes = Shapes(
 fun AtelierTheme(
     accentPreset: AccentThemePreset = AccentThemePreset.ROYAL_MAROON,
     darkTheme: Boolean = false,
+    useCustomColors: Boolean = false,
+    customPrimaryColor: Long = 0xFFFDF0D5L,
+    customSecondaryColor: Long = 0xFF780000L,
     content: @Composable () -> Unit
 ) {
-    val (colorScheme, extendedColors) = buildAtelierColorScheme(accentPreset, darkTheme)
+    val (colorScheme, extendedColors) = buildAtelierColorScheme(
+        preset = accentPreset,
+        darkTheme = darkTheme,
+        useCustomColors = useCustomColors,
+        customPrimaryColor = customPrimaryColor,
+        customSecondaryColor = customSecondaryColor
+    )
 
     CompositionLocalProvider(LocalAtelierColors provides extendedColors) {
         MaterialTheme(

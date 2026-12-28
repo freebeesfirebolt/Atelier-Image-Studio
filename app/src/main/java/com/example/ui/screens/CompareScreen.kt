@@ -67,7 +67,6 @@ import com.example.core.upscale.formatFileSize
 import com.example.data.local.UpscaleHistoryEntity
 import com.example.ui.components.CheckerboardBackground
 import com.example.ui.components.EditorialBadge
-import com.example.ui.theme.AccentThemePreset
 import com.example.ui.theme.AtelierThemeTokens
 import com.example.ui.theme.PaletteDeepNavy
 import com.example.ui.theme.PaletteWarmCream
@@ -90,10 +89,8 @@ fun CompareScreen(
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
 
-    val isParchmentLight = AtelierThemeTokens.colors.preset == AccentThemePreset.WARM_PARCHMENT &&
-        !AtelierThemeTokens.colors.isDark
-    val accentColor = if (isParchmentLight) AtelierThemeTokens.colors.accentColor else MaterialTheme.colorScheme.primary
-    val onAccentColor = if (isParchmentLight) PaletteWarmCream else MaterialTheme.colorScheme.onPrimary
+    val accentColor = MaterialTheme.colorScheme.primary
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
 
     val isTransparentCutout = item.backgroundRemoved && item.backdropMode == BackdropMode.TRANSPARENT
     val isTiff = item.format.extension == "tiff"

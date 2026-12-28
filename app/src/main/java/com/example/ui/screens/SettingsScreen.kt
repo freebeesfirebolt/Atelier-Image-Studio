@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
@@ -67,16 +68,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.upscale.OutputFormat
 import com.example.core.upscale.UpscaleEngineMode
-import com.example.core.upscale.UpscaleFactor
 import com.example.data.local.AtelierSettings
+import com.example.ui.components.ColorPickerDialog
 import com.example.ui.components.EditorialBadge
 import com.example.ui.components.EditorialCard
 import com.example.ui.components.PaletteSwatchButton
+import com.example.ui.theme.AccentColorSwatches
 import com.example.ui.theme.AccentThemePreset
 import com.example.ui.theme.AtelierThemeTokens
-import com.example.ui.theme.PaletteDeepNavy
-import com.example.ui.theme.PaletteWarmCream
+import com.example.ui.theme.InterfaceColorSwatches
 import com.example.ui.theme.PlayfairDisplayFamily
+import com.example.ui.theme.contrastingTextColor
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,8 +90,9 @@ fun SettingsScreen(
     engineDescription: String,
     onSelectAccentTheme: (AccentThemePreset) -> Unit,
     onToggleDarkCanvas: (Boolean) -> Unit,
+    onSetCustomPrimaryColor: (Long) -> Unit,
+    onSetCustomSecondaryColor: (Long) -> Unit,
     onSelectDefaultEngine: (UpscaleEngineMode) -> Unit,
-    onSelectDefaultFactor: (UpscaleFactor) -> Unit,
     onSelectDefaultFormat: (OutputFormat) -> Unit,
     onChangeDefaultQuality: (Int) -> Unit,
     onSaveFolderChanged: (String) -> Unit,
@@ -98,10 +101,12 @@ fun SettingsScreen(
 ) {
     var showFolderDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showPrimaryPicker by remember { mutableStateOf(false) }
+    var showSecondaryPicker by remember { mutableStateOf(false) }
 
-    val isParchmentLight = settings.accentPreset == AccentThemePreset.WARM_PARCHMENT && !settings.darkCanvas
-    val activeAccent = if (isParchmentLight) AtelierThemeTokens.colors.accentColor else MaterialTheme.colorScheme.primary
-    val activeOnAccent = if (isParchmentLight) PaletteWarmCream else MaterialTheme.colorScheme.onPrimary
+    val activeAccent = MaterialTheme.colorScheme.primary
+    val activeOnAccent = MaterialTheme.colorScheme.onPrimary
+    val activeInterface = MaterialTheme.colorScheme.background
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -133,7 +138,7 @@ fun SettingsScreen(
                 )
             }
 
-            // Color Palette & Theme Selector Card
+            // Color Palette & Custom Theme Card
             EditorialCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -147,36 +152,32 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = settings.accentPreset.label,
+                            text = if (settings.useCustomColors) "Custom Two-Tone Theme" else settings.accentPreset.label,
                             style = MaterialTheme.typography.bodySmall,
                             color = AtelierThemeTokens.colors.secondaryText
                         )
                     }
-                    // Active 3-color preview dots
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(
-                            settings.accentPreset.primary,
-                            settings.accentPreset.accent,
-                            settings.accentPreset.secondary
-                        ).forEach { col ->
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(col)
-                                    .border(
-                                        0.75.dp,
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                                        CircleShape
-                                    )
-                            )
-                        }
+                    // Live 2-role swatch preview
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(activeInterface)
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(activeAccent)
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Visual row of clickable circular color swatches for all 5 palette themes
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -186,7 +187,8 @@ fun SettingsScreen(
                     AccentThemePreset.entries.forEach { preset ->
                         PaletteSwatchButton(
                             preset = preset,
-                            selected = settings.accentPreset == preset,
+                            darkCanvas = settings.darkCanvas,
+                            selected = !settings.useCustomColors && settings.accentPreset == preset,
                             onClick = { onSelectAccentTheme(preset) }
                         )
                     }
@@ -196,7 +198,40 @@ fun SettingsScreen(
                 HorizontalDivider(color = AtelierThemeTokens.colors.cardBorder)
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Light / Dark Canvas Toggle
+                // Custom Colors Section
+                Text(
+                    text = "CUSTOM COLORS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = AtelierThemeTokens.colors.secondaryText
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                CustomColorRow(
+                    title = "Primary Color · Interface",
+                    subtitle = "Changes the overall canvas, cards, bars, and text contrast.",
+                    color = activeInterface,
+                    onClick = { showPrimaryPicker = true },
+                    testTag = "custom_primary_color_row"
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                CustomColorRow(
+                    title = "Secondary Color · Buttons & Accents",
+                    subtitle = "Changes buttons, active switches, sliders, chips, and highlights.",
+                    color = activeAccent,
+                    onClick = { showSecondaryPicker = true },
+                    testTag = "custom_secondary_color_row"
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = AtelierThemeTokens.colors.cardBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Light / Dark Canvas Toggle for presets
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -209,24 +244,28 @@ fun SettingsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (settings.darkCanvas) PaletteDeepNavy else PaletteWarmCream)
+                            .background(activeInterface)
                             .border(1.dp, AtelierThemeTokens.colors.cardBorder, RoundedCornerShape(14.dp))
                     ) {
                         Icon(
-                            imageVector = if (settings.darkCanvas) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            imageVector = if (AtelierThemeTokens.colors.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                             contentDescription = null,
-                            tint = if (settings.darkCanvas) PaletteWarmCream else PaletteDeepNavy,
+                            tint = contrastingTextColor(activeInterface),
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (settings.darkCanvas) "Deep Navy Dark Canvas" else "Warm Cream Light Canvas",
+                            text = if (settings.darkCanvas) "Dark Canvas Mode" else "Light Canvas Mode",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (settings.darkCanvas) "#003049 base · #062537 cards" else "#FDF0D5 base · #FFF8EB cards",
+                            text = if (settings.useCustomColors) {
+                                "Toggle to switch back to preset light/dark palettes."
+                            } else {
+                                "Pairs your selected preset with a deep or bright canvas."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = AtelierThemeTokens.colors.secondaryText
                         )
@@ -243,7 +282,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Studio Defaults Card
+            // Studio Defaults Card (Default upscale factor removed per user request)
             EditorialCard {
                 Text(
                     text = "Studio Defaults",
@@ -286,50 +325,6 @@ fun SettingsScreen(
                             Text(
                                 text = mode.label,
                                 style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "DEFAULT UPSCALE MODE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = AtelierThemeTokens.colors.secondaryText
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    UpscaleFactor.entries.forEachIndexed { index, factor ->
-                        SegmentedButton(
-                            selected = settings.defaultFactor == factor,
-                            onClick = { onSelectDefaultFactor(factor) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = UpscaleFactor.entries.size
-                            ),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = activeAccent,
-                                activeContentColor = activeOnAccent,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surface,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                                activeBorderColor = activeAccent,
-                                inactiveBorderColor = AtelierThemeTokens.colors.cardBorder
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("default_factor_${factor.multiplier}x")
-                        ) {
-                            Text(
-                                text = factor.badge,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = PlayfairDisplayFamily,
-                                    fontWeight = FontWeight.Bold
-                                )
                             )
                         }
                     }
@@ -459,7 +454,8 @@ fun SettingsScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Memory,
@@ -475,8 +471,8 @@ fun SettingsScreen(
                     }
                     EditorialBadge(
                         text = "READY",
-                        backgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
-                        contentColor = MaterialTheme.colorScheme.onSurface
+                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
 
@@ -495,7 +491,7 @@ fun SettingsScreen(
                     Icon(
                         imageVector = Icons.Rounded.VerifiedUser,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = activeAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -512,7 +508,7 @@ fun SettingsScreen(
                     Icon(
                         imageVector = Icons.Rounded.OfflinePin,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = activeAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -548,6 +544,34 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showPrimaryPicker) {
+        ColorPickerDialog(
+            title = "Primary Interface Color",
+            subtitle = "Sets the overall app background, cards, navigation bar, and automatic high-contrast text.",
+            initialColorArgb = activeInterface.toArgbLong(),
+            quickSwatches = InterfaceColorSwatches,
+            onDismiss = { showPrimaryPicker = false },
+            onConfirm = { newArgb ->
+                onSetCustomPrimaryColor(newArgb)
+                showPrimaryPicker = false
+            }
+        )
+    }
+
+    if (showSecondaryPicker) {
+        ColorPickerDialog(
+            title = "Secondary Accent Color",
+            subtitle = "Sets all buttons, active switches, sliders, chips, progress indicators, and highlights.",
+            initialColorArgb = activeAccent.toArgbLong(),
+            quickSwatches = AccentColorSwatches,
+            onDismiss = { showSecondaryPicker = false },
+            onConfirm = { newArgb ->
+                onSetCustomSecondaryColor(newArgb)
+                showSecondaryPicker = false
+            }
+        )
     }
 
     if (showFolderDialog) {
@@ -624,4 +648,75 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun CustomColorRow(
+    title: String,
+    subtitle: String,
+    color: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val hexText = String.format("#%06X", (color.toArgbLong() and 0xFFFFFFL).toInt())
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, AtelierThemeTokens.colors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Colorize,
+                    contentDescription = null,
+                    tint = contrastingTextColor(color),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtelierThemeTokens.colors.secondaryText
+                )
+            }
+            EditorialBadge(
+                text = hexText,
+                backgroundColor = AtelierThemeTokens.colors.elevatedCard,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                borderColor = AtelierThemeTokens.colors.cardBorder
+            )
+        }
+    }
+}
+
+private fun Color.toArgbLong(): Long {
+    val a = (alpha * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val r = (red * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val g = (green * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val b = (blue * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return ((a.toLong() shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong())
 }

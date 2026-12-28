@@ -12,6 +12,7 @@ import com.example.core.upscale.OutputDimensionEstimate
 import com.example.core.upscale.OutputFormat
 import com.example.core.upscale.SamplePhoto
 import com.example.core.upscale.SourceImage
+import com.example.core.upscale.StudioToolMode
 import com.example.core.upscale.UpscaleEngine
 import com.example.core.upscale.UpscaleEngineMode
 import com.example.core.upscale.UpscaleFactor
@@ -49,11 +50,12 @@ enum class AtelierTab(val route: String) {
 
 data class StudioUiState(
     val selectedSource: SourceImage? = null,
+    val toolMode: StudioToolMode = StudioToolMode.UPSCALE,
     val engineMode: UpscaleEngineMode = UpscaleEngineMode.LANCZOS_CLARITY,
     val factor: UpscaleFactor = UpscaleFactor.X2,
     val sharpenLevel: Float = 0.72f,
     val portraitEnhance: Boolean = false,
-    val removeBackground: Boolean = false,
+    val bgSensitivity: Float = 0.55f,
     val backdropMode: BackdropMode = BackdropMode.TRANSPARENT,
     val solidBackdropColor: Long = BackdropPaletteColors.first().second,
     val outputFormat: OutputFormat = OutputFormat.PNG,
@@ -63,7 +65,7 @@ data class StudioUiState(
     val errorMessage: String? = null
 ) {
     val requiresTransparencyFormat: Boolean
-        get() = removeBackground && backdropMode == BackdropMode.TRANSPARENT
+        get() = toolMode == StudioToolMode.REMOVE_BG && backdropMode == BackdropMode.TRANSPARENT
 
     val effectiveFormat: OutputFormat
         get() = if (requiresTransparencyFormat && !outputFormat.supportsTransparency) {
@@ -125,7 +127,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _studioState.update { state ->
                 state.copy(
                     engineMode = initialSettings.defaultEngineMode,
-                    factor = initialSettings.defaultFactor,
                     outputFormat = initialSettings.defaultFormat,
                     quality = initialSettings.defaultQuality
                 )
@@ -196,6 +197,24 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setToolMode(mode: StudioToolMode) {
+        _studioState.update { current ->
+            val updatedFormat = if (mode == StudioToolMode.REMOVE_BG &&
+                current.backdropMode == BackdropMode.TRANSPARENT &&
+                !current.outputFormat.supportsTransparency
+            ) {
+                OutputFormat.PNG
+            } else {
+                current.outputFormat
+            }
+            current.copy(
+                toolMode = mode,
+                outputFormat = updatedFormat,
+                errorMessage = null
+            )
+        }
+    }
+
     fun setEngineMode(mode: UpscaleEngineMode) {
         _studioState.update { it.copy(engineMode = mode, errorMessage = null) }
     }
@@ -212,26 +231,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _studioState.update { it.copy(portraitEnhance = enabled) }
     }
 
-    fun setRemoveBackground(enabled: Boolean) {
-        _studioState.update { current ->
-            val updatedFormat = if (enabled &&
-                current.backdropMode == BackdropMode.TRANSPARENT &&
-                !current.outputFormat.supportsTransparency
-            ) {
-                OutputFormat.PNG
-            } else {
-                current.outputFormat
-            }
-            current.copy(
-                removeBackground = enabled,
-                outputFormat = updatedFormat
-            )
-        }
+    fun setBgSensitivity(level: Float) {
+        _studioState.update { it.copy(bgSensitivity = level.coerceIn(0.15f, 0.95f)) }
     }
 
     fun setBackdropMode(mode: BackdropMode) {
         _studioState.update { current ->
-            val updatedFormat = if (current.removeBackground &&
+            val updatedFormat = if (current.toolMode == StudioToolMode.REMOVE_BG &&
                 mode == BackdropMode.TRANSPARENT &&
                 !current.outputFormat.supportsTransparency
             ) {
@@ -278,13 +284,16 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
         val engine = offlineEngine
 
+        val isBgMode = current.toolMode == StudioToolMode.REMOVE_BG
         val request = UpscaleRequest(
             source = source,
+            toolMode = current.toolMode,
             factor = current.factor,
             engineMode = current.engineMode,
             sharpenLevel = current.sharpenLevel,
-            portraitEnhance = current.portraitEnhance,
-            removeBackground = current.removeBackground,
+            bgSensitivity = current.bgSensitivity,
+            portraitEnhance = if (isBgMode) false else current.portraitEnhance,
+            removeBackground = isBgMode,
             backdropMode = current.backdropMode,
             solidBackdropColor = current.solidBackdropColor,
             outputFormat = current.effectiveFormat,
@@ -298,8 +307,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     errorMessage = null,
                     progress = UpscaleProgress(
                         fraction = 0.03f,
-                        stageTitle = "Starting ${current.engineMode.label}",
-                        stageDetail = "Preparing ${request.factor.badge} restoration…"
+                        stageTitle = if (isBgMode) "Removing Background" else "Starting ${current.engineMode.label}",
+                        stageDetail = if (isBgMode) "Analyzing subject & edges…" else "Preparing ${request.factor.badge} restoration…"
                     )
                 )
             }
@@ -420,24 +429,29 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     // Settings mutations
     fun setAccentTheme(preset: AccentThemePreset) {
-        viewModelScope.launch { settingsRepo.setAccentPreset(preset) }
+        viewModelScope.launch { settingsRepo.setAccentPreset(preset, settings.value.darkCanvas) }
     }
 
     fun setDarkCanvas(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setDarkCanvas(enabled) }
     }
 
+    fun setUseCustomColors(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setUseCustomColors(enabled) }
+    }
+
+    fun setCustomPrimaryColor(argb: Long) {
+        viewModelScope.launch { settingsRepo.setCustomPrimaryColor(argb) }
+    }
+
+    fun setCustomSecondaryColor(argb: Long) {
+        viewModelScope.launch { settingsRepo.setCustomSecondaryColor(argb) }
+    }
+
     fun setDefaultEngineMode(mode: UpscaleEngineMode) {
         viewModelScope.launch {
             settingsRepo.setDefaultEngineMode(mode)
             _studioState.update { it.copy(engineMode = mode, errorMessage = null) }
-        }
-    }
-
-    fun setDefaultFactor(factor: UpscaleFactor) {
-        viewModelScope.launch {
-            settingsRepo.setDefaultFactor(factor)
-            _studioState.update { it.copy(factor = factor) }
         }
     }
 

@@ -80,27 +80,29 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val view = LocalView.current
 
-            LaunchedEffect(settings.darkCanvas) {
-                val darkCanvas = settings.darkCanvas
-                val barStyle = if (darkCanvas) {
-                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                }
-                enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
-                )
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !darkCanvas
-                    isAppearanceLightNavigationBars = !darkCanvas
-                }
-            }
-
             AtelierTheme(
                 accentPreset = settings.accentPreset,
-                darkTheme = settings.darkCanvas
+                darkTheme = settings.darkCanvas,
+                useCustomColors = settings.useCustomColors,
+                customPrimaryColor = settings.customPrimaryColor,
+                customSecondaryColor = settings.customSecondaryColor
             ) {
+                val isEffectivelyDark = AtelierThemeTokens.colors.isDark
+                LaunchedEffect(isEffectivelyDark) {
+                    val barStyle = if (isEffectivelyDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle
+                    )
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !isEffectivelyDark
+                        isAppearanceLightNavigationBars = !isEffectivelyDark
+                    }
+                }
                 AtelierAppShell(viewModel = viewModel)
             }
         }
@@ -123,17 +125,8 @@ private fun AtelierAppShell(viewModel: AtelierViewModel) {
         }
     }
 
-    val isParchmentLight = settings.accentPreset == AccentThemePreset.WARM_PARCHMENT && !settings.darkCanvas
-    val navIndicatorColor = if (isParchmentLight) {
-        AtelierThemeTokens.colors.accentColor.copy(alpha = 0.14f)
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
-    val navSelectedColor = if (isParchmentLight) {
-        AtelierThemeTokens.colors.accentColor
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
+    val navIndicatorColor = MaterialTheme.colorScheme.primaryContainer
+    val navSelectedColor = MaterialTheme.colorScheme.onPrimaryContainer
 
     Box(
         modifier = Modifier
@@ -231,19 +224,19 @@ private fun AtelierAppShell(viewModel: AtelierViewModel) {
                         when (tab) {
                             AtelierTab.STUDIO -> StudioScreen(
                                 uiState = studioState,
-                                activePreset = settings.accentPreset,
                                 onPickImageUri = viewModel::selectPickerUri,
                                 onSelectSample = viewModel::selectSamplePhoto,
+                                onToolModeSelected = viewModel::setToolMode,
                                 onEngineModeSelected = viewModel::setEngineMode,
                                 onFactorSelected = viewModel::setFactor,
                                 onSharpenLevelChanged = viewModel::setSharpenLevel,
                                 onPortraitToggle = viewModel::setPortraitEnhance,
-                                onBgRemovalToggle = viewModel::setRemoveBackground,
+                                onBgSensitivityChanged = viewModel::setBgSensitivity,
                                 onBackdropModeSelected = viewModel::setBackdropMode,
                                 onSolidBackdropSelected = viewModel::setSolidBackdropColor,
                                 onFormatSelected = viewModel::setOutputFormat,
                                 onQualityChanged = viewModel::setQuality,
-                                onStartUpscale = viewModel::startUpscale,
+                                onStartAction = viewModel::startUpscale,
                                 onOpenThemeSettings = { viewModel.selectTab(AtelierTab.SETTINGS) },
                                 onDismissError = viewModel::dismissError
                             )
@@ -265,8 +258,9 @@ private fun AtelierAppShell(viewModel: AtelierViewModel) {
                                 engineDescription = viewModel.activeEngineDescription(settings.defaultEngineMode),
                                 onSelectAccentTheme = viewModel::setAccentTheme,
                                 onToggleDarkCanvas = viewModel::setDarkCanvas,
+                                onSetCustomPrimaryColor = viewModel::setCustomPrimaryColor,
+                                onSetCustomSecondaryColor = viewModel::setCustomSecondaryColor,
                                 onSelectDefaultEngine = viewModel::setDefaultEngineMode,
-                                onSelectDefaultFactor = viewModel::setDefaultFactor,
                                 onSelectDefaultFormat = viewModel::setDefaultFormat,
                                 onChangeDefaultQuality = viewModel::setDefaultQuality,
                                 onSaveFolderChanged = viewModel::setSaveFolderName,

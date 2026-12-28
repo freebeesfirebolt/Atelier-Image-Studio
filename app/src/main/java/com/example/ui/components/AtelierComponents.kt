@@ -36,6 +36,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +45,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,12 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.example.core.upscale.UpscaleProgress
 import com.example.ui.theme.AccentThemePreset
 import com.example.ui.theme.AtelierThemeTokens
-import com.example.ui.theme.PaletteDeepNavy
-import com.example.ui.theme.PaletteWarmCream
 import com.example.ui.theme.PlayfairDisplayFamily
+import com.example.ui.theme.contrastingTextColor
+import kotlin.math.roundToInt
 
 @Composable
 fun EditorialCard(
@@ -152,12 +156,15 @@ fun EditorialBadge(
 @Composable
 fun PaletteSwatchButton(
     preset: AccentThemePreset,
+    darkCanvas: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ringColor = if (selected) MaterialTheme.colorScheme.onBackground else AtelierThemeTokens.colors.cardBorder
-    val checkColor = if (preset.primary.luminance() > 0.45f) PaletteDeepNavy else PaletteWarmCream
+    val ifaceColor = if (darkCanvas) preset.darkInterface else preset.lightInterface
+    val accentColor = if (darkCanvas) preset.darkAccent else preset.lightAccent
+    val ringColor = if (selected) MaterialTheme.colorScheme.primary else AtelierThemeTokens.colors.cardBorder
+    val checkColor = contrastingTextColor(accentColor)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -179,7 +186,7 @@ fun PaletteSwatchButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(48.dp)
+                .size(50.dp)
                 .border(
                     width = if (selected) 2.5.dp else 1.dp,
                     color = ringColor,
@@ -187,37 +194,34 @@ fun PaletteSwatchButton(
                 )
                 .padding(4.dp)
         ) {
+            // Outer disc shows Primary (interface) color; inner core shows Secondary (button/accent)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .background(preset.primary)
+                    .background(ifaceColor)
                     .border(
-                        width = if (preset == AccentThemePreset.WARM_PARCHMENT) 1.dp else 0.dp,
-                        color = if (preset == AccentThemePreset.WARM_PARCHMENT) {
-                            PaletteDeepNavy.copy(alpha = 0.25f)
-                        } else Color.Transparent,
+                        width = 0.75.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
                         shape = CircleShape
                     )
             ) {
-                // Subtle accent corner arc dot representing the secondary accent
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = checkColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(5.dp)
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(preset.accent)
-                    )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = checkColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }
@@ -301,13 +305,7 @@ fun ProcessingOverlayDialog(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(CircleShape),
-                    color = if (AtelierThemeTokens.colors.preset == AccentThemePreset.WARM_PARCHMENT &&
-                        !AtelierThemeTokens.colors.isDark
-                    ) {
-                        AtelierThemeTokens.colors.accentColor
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
+                    color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     strokeCap = StrokeCap.Round
                 )
@@ -358,20 +356,32 @@ fun ProcessingOverlayDialog(
 }
 
 @Composable
-fun CustomHexBackdropDialog(
+fun ColorPickerDialog(
+    title: String,
+    subtitle: String,
     initialColorArgb: Long,
+    quickSwatches: List<Pair<String, Long>> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit
 ) {
-    val initialHex = remember(initialColorArgb) {
-        String.format("%06X", (initialColorArgb and 0xFFFFFFL).toInt())
+    val cleanInitial = initialColorArgb and 0xFFFFFFL
+    var red by remember(initialColorArgb) { mutableIntStateOf(((cleanInitial shr 16) and 0xFFL).toInt()) }
+    var green by remember(initialColorArgb) { mutableIntStateOf(((cleanInitial shr 8) and 0xFFL).toInt()) }
+    var blue by remember(initialColorArgb) { mutableIntStateOf((cleanInitial and 0xFFL).toInt()) }
+    var hexInput by remember(initialColorArgb) {
+        mutableStateOf(String.format("%06X", cleanInitial.toInt()))
     }
-    var hexInput by remember { mutableStateOf(initialHex) }
+
+    val currentArgb = (0xFF000000L or (red.toLong() shl 16) or (green.toLong() shl 8) or blue.toLong())
+    val currentColor = Color(currentArgb)
     val sanitized = hexInput.trim().removePrefix("#").uppercase()
-    val parsedColor = remember(sanitized) {
-        if (sanitized.length == 6 && sanitized.all { it in "0123456789ABCDEF" }) {
-            (0xFF000000L or sanitized.toLong(16))
-        } else null
+    val hexValid = sanitized.length == 6 && sanitized.all { it in "0123456789ABCDEF" }
+
+    fun updateFromRgb(r: Int, g: Int, b: Int) {
+        red = r.coerceIn(0, 255)
+        green = g.coerceIn(0, 255)
+        blue = b.coerceIn(0, 255)
+        hexInput = String.format("%02X%02X%02X", red, green, blue)
     }
 
     AlertDialog(
@@ -379,55 +389,124 @@ fun CustomHexBackdropDialog(
         containerColor = AtelierThemeTokens.colors.elevatedCard,
         title = {
             Text(
-                text = "Custom Backdrop Color",
-                style = MaterialTheme.typography.headlineSmall
+                text = title,
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = PlayfairDisplayFamily)
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Enter any 6-digit hex code to composite behind your cutout subject.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AtelierThemeTokens.colors.secondaryText
                 )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(parsedColor?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, AtelierThemeTokens.colors.cardBorder, RoundedCornerShape(14.dp))
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(currentColor)
+                            .border(1.dp, AtelierThemeTokens.colors.cardBorder, RoundedCornerShape(16.dp))
                     )
                     OutlinedTextField(
                         value = hexInput,
                         onValueChange = { raw ->
-                            hexInput = raw.removePrefix("#").take(6)
+                            val next = raw.removePrefix("#").uppercase().take(6)
+                            hexInput = next
+                            if (next.length == 6 && next.all { it in "0123456789ABCDEF" }) {
+                                val value = next.toInt(16)
+                                red = (value shr 16) and 0xFF
+                                green = (value shr 8) and 0xFF
+                                blue = value and 0xFF
+                            }
                         },
-                        label = { Text("Hex Color") },
+                        label = { Text("Hex Code") },
                         prefix = { Text("#") },
                         singleLine = true,
-                        isError = parsedColor == null,
+                        isError = !hexValid,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("custom_hex_input")
+                            .testTag("color_picker_hex_input")
                     )
                 }
+
+                if (quickSwatches.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        quickSwatches.forEach { (label, argb) ->
+                            val swColor = Color(argb or 0xFF000000L)
+                            val isSel = (argb and 0xFFFFFFL) == (currentArgb and 0xFFFFFFL)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swColor)
+                                    .border(
+                                        width = if (isSel) 2.5.dp else 1.dp,
+                                        color = if (isSel) MaterialTheme.colorScheme.onSurface
+                                        else AtelierThemeTokens.colors.cardBorder,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        val rgb = (argb and 0xFFFFFFL).toInt()
+                                        updateFromRgb((rgb shr 16) and 0xFF, (rgb shr 8) and 0xFF, rgb and 0xFF)
+                                    }
+                                    .semantics { contentDescription = "$label swatch" }
+                            ) {
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = contrastingTextColor(swColor),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                RgbChannelSlider(
+                    label = "R",
+                    value = red,
+                    activeColor = Color(0xFFD64545),
+                    onValueChange = { updateFromRgb(it, green, blue) }
+                )
+                RgbChannelSlider(
+                    label = "G",
+                    value = green,
+                    activeColor = Color(0xFF2E8B57),
+                    onValueChange = { updateFromRgb(red, it, blue) }
+                )
+                RgbChannelSlider(
+                    label = "B",
+                    value = blue,
+                    activeColor = Color(0xFF3A7CA5),
+                    onValueChange = { updateFromRgb(red, green, it) }
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = { parsedColor?.let(onConfirm) },
-                enabled = parsedColor != null,
+                onClick = { onConfirm(currentArgb) },
+                enabled = hexValid,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.testTag("confirm_hex_button")
+                modifier = Modifier.testTag("color_picker_apply_button")
             ) {
-                Text("Apply")
+                Text("Apply Color")
             }
         },
         dismissButton = {
@@ -435,5 +514,57 @@ fun CustomHexBackdropDialog(
                 Text("Cancel")
             }
         }
+    )
+}
+
+@Composable
+private fun RgbChannelSlider(
+    label: String,
+    value: Int,
+    activeColor: Color,
+    onValueChange: (Int) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(16.dp)
+        )
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.roundToInt()) },
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value.toString().padStart(3, ' '),
+            style = MaterialTheme.typography.labelSmall,
+            color = AtelierThemeTokens.colors.secondaryText,
+            modifier = Modifier.width(28.dp)
+        )
+    }
+}
+
+@Composable
+fun CustomHexBackdropDialog(
+    initialColorArgb: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    ColorPickerDialog(
+        title = "Custom Backdrop Color",
+        subtitle = "Pick any color using RGB sliders or enter a 6-digit hex code for your cutout backdrop.",
+        initialColorArgb = initialColorArgb,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
     )
 }

@@ -3,11 +3,11 @@ package com.example.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,7 +73,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -85,41 +84,43 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.core.upscale.BackdropMode
 import com.example.core.upscale.BuiltInSamplePhotos
+import com.example.core.upscale.MAX_SAFE_OUTPUT_EDGE
 import com.example.core.upscale.OutputFormat
 import com.example.core.upscale.SamplePhoto
 import com.example.core.upscale.SourceImage
+import com.example.core.upscale.StudioToolMode
 import com.example.core.upscale.UpscaleEngineMode
 import com.example.core.upscale.UpscaleFactor
 import com.example.ui.StudioUiState
 import com.example.ui.components.CheckerboardBackground
+import com.example.ui.components.CustomHexBackdropDialog
 import com.example.ui.components.EditorialBadge
 import com.example.ui.components.EditorialCard
-import com.example.ui.components.CustomHexBackdropDialog
-import com.example.ui.theme.AccentThemePreset
 import com.example.ui.theme.AtelierThemeTokens
 import com.example.ui.theme.BackdropPaletteColors
 import com.example.ui.theme.PaletteDeepNavy
 import com.example.ui.theme.PaletteWarmCream
 import com.example.ui.theme.PlayfairDisplayFamily
+import com.example.ui.theme.contrastingTextColor
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioScreen(
     uiState: StudioUiState,
-    activePreset: AccentThemePreset,
     onPickImageUri: (android.net.Uri) -> Unit,
     onSelectSample: (SamplePhoto) -> Unit,
+    onToolModeSelected: (StudioToolMode) -> Unit,
     onEngineModeSelected: (UpscaleEngineMode) -> Unit,
     onFactorSelected: (UpscaleFactor) -> Unit,
     onSharpenLevelChanged: (Float) -> Unit,
     onPortraitToggle: (Boolean) -> Unit,
-    onBgRemovalToggle: (Boolean) -> Unit,
+    onBgSensitivityChanged: (Float) -> Unit,
     onBackdropModeSelected: (BackdropMode) -> Unit,
     onSolidBackdropSelected: (Long) -> Unit,
     onFormatSelected: (OutputFormat) -> Unit,
     onQualityChanged: (Int) -> Unit,
-    onStartUpscale: () -> Unit,
+    onStartAction: () -> Unit,
     onOpenThemeSettings: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
@@ -133,9 +134,9 @@ fun StudioScreen(
     var showCustomHexDialog by remember { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
-    val isParchmentLight = activePreset == AccentThemePreset.WARM_PARCHMENT && !AtelierThemeTokens.colors.isDark
-    val ctaAccentColor = if (isParchmentLight) AtelierThemeTokens.colors.accentColor else MaterialTheme.colorScheme.primary
-    val ctaContentColor = if (isParchmentLight) PaletteWarmCream else MaterialTheme.colorScheme.onPrimary
+    val ctaAccentColor = MaterialTheme.colorScheme.primary
+    val ctaContentColor = MaterialTheme.colorScheme.onPrimary
+    val isBgMode = uiState.toolMode == StudioToolMode.REMOVE_BG
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -148,35 +149,20 @@ fun StudioScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Editorial Masthead
+            // Top Bar: Mode Switch Panel (Top-Left) + Quick Theme Pill (Top-Right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ATELIER",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 2.8.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (isParchmentLight) {
-                            AtelierThemeTokens.colors.accentColor
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
-                    )
-                    Text(
-                        text = "Image Studio",
-                        style = MaterialTheme.typography.displayMedium.copy(fontFamily = PlayfairDisplayFamily),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
+                StudioModeSwitchPanel(
+                    activeMode = uiState.toolMode,
+                    onModeSelected = onToolModeSelected
+                )
 
-                // Quick Theme Pill
+                // Quick Theme Pill showing active Interface + Accent pair
                 Surface(
                     shape = CircleShape,
                     color = AtelierThemeTokens.colors.elevatedCard,
@@ -190,13 +176,13 @@ fun StudioScreen(
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
-                                .background(activePreset.primary)
+                                .background(ctaAccentColor)
                                 .border(
                                     1.dp,
                                     MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f),
@@ -213,22 +199,41 @@ fun StudioScreen(
                 }
             }
 
-            // Subtitle / 100% Offline badge
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.OfflinePin,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(16.dp)
+            // Editorial Masthead
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (isBgMode) "CUTOUT STUDIO" else "ATELIER",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 2.8.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = ctaAccentColor
                 )
                 Text(
-                    text = "100% offline · zero cloud · zero paywalls · on-device restoration",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AtelierThemeTokens.colors.secondaryText
+                    text = if (isBgMode) "Remove BG" else "Image Studio",
+                    style = MaterialTheme.typography.displayMedium.copy(fontFamily = PlayfairDisplayFamily),
+                    color = MaterialTheme.colorScheme.onBackground
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OfflinePin,
+                        contentDescription = null,
+                        tint = ctaAccentColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isBgMode) {
+                            "100% offline · clean edge matting · transparent, solid, or blur"
+                        } else {
+                            "100% offline · zero cloud · memory-safe tiled upscaling"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtelierThemeTokens.colors.secondaryText
+                    )
+                }
             }
 
             // Error Banner if any
@@ -270,7 +275,7 @@ fun StudioScreen(
             // Active Source / Upload Hero Card
             SourcePreviewCard(
                 source = uiState.selectedSource,
-                removeBackground = uiState.removeBackground,
+                isBgMode = isBgMode,
                 backdropMode = uiState.backdropMode,
                 solidBackdropColor = uiState.solidBackdropColor,
                 onChoosePhoto = {
@@ -307,432 +312,34 @@ fun StudioScreen(
                 }
             }
 
-            // Restoration Engine Selector (Real AI Super-Res vs Offline Pro Lanczos-3 + Clarity)
-            EditorialCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Restoration Engine",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    EditorialBadge(
-                        text = uiState.engineMode.badge,
-                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    UpscaleEngineMode.entries.forEachIndexed { index, mode ->
-                        val selected = uiState.engineMode == mode
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { onEngineModeSelected(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = UpscaleEngineMode.entries.size
-                            ),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = ctaAccentColor,
-                                activeContentColor = ctaContentColor,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surface,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                                activeBorderColor = ctaAccentColor,
-                                inactiveBorderColor = AtelierThemeTokens.colors.cardBorder
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("engine_segment_${mode.id}")
-                        ) {
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = uiState.engineMode.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AtelierThemeTokens.colors.secondaryText
-                )
-
-                Column(modifier = Modifier.padding(top = 14.dp)) {
-                    val clarityLabel = when {
-                        uiState.sharpenLevel < 0.40f -> "Subtle"
-                        uiState.sharpenLevel < 0.65f -> "Balanced"
-                        uiState.sharpenLevel < 0.85f -> "Crisp"
-                        else -> "Ultra Sharp"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "3-Scale Clarity Strength",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+            // Mode-Specific Controls
+            AnimatedContent(
+                targetState = uiState.toolMode,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "studio_mode_controls"
+            ) { mode ->
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (mode == StudioToolMode.UPSCALE) {
+                        UpscaleModeControls(
+                            uiState = uiState,
+                            onEngineModeSelected = onEngineModeSelected,
+                            onFactorSelected = onFactorSelected,
+                            onSharpenLevelChanged = onSharpenLevelChanged,
+                            onPortraitToggle = onPortraitToggle
                         )
-                        Text(
-                            text = "$clarityLabel · ${(uiState.sharpenLevel * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ctaAccentColor
+                    } else {
+                        RemoveBgModeControls(
+                            uiState = uiState,
+                            onBackdropModeSelected = onBackdropModeSelected,
+                            onSolidBackdropSelected = onSolidBackdropSelected,
+                            onBgSensitivityChanged = onBgSensitivityChanged,
+                            onOpenCustomHex = { showCustomHexDialog = true }
                         )
-                    }
-                    Slider(
-                        value = uiState.sharpenLevel,
-                        onValueChange = onSharpenLevelChanged,
-                        valueRange = 0.2f..1.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = ctaAccentColor,
-                            activeTrackColor = ctaAccentColor
-                        ),
-                        modifier = Modifier.testTag("clarity_strength_slider")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Natural", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
-                        Text("Razor Crisp", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
                     }
                 }
             }
 
-            // Upscale Factor Segmented Selector + Live Dimension Readout
-            EditorialCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Upscale Factor",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    EditorialBadge(
-                        text = uiState.factor.title.uppercase(),
-                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    UpscaleFactor.entries.forEachIndexed { index, factor ->
-                        val selected = uiState.factor == factor
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { onFactorSelected(factor) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = UpscaleFactor.entries.size
-                            ),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = ctaAccentColor,
-                                activeContentColor = ctaContentColor,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surface,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                                activeBorderColor = ctaAccentColor,
-                                inactiveBorderColor = AtelierThemeTokens.colors.cardBorder
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("factor_segment_${factor.multiplier}x")
-                        ) {
-                            Text(
-                                text = factor.badge,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = PlayfairDisplayFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
-                                )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = uiState.factor.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AtelierThemeTokens.colors.secondaryText
-                )
-
-                // Live Estimated Output Dimensions Readout
-                uiState.dimensionEstimate?.let { est ->
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, AtelierThemeTokens.colors.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "ESTIMATED OUTPUT",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        letterSpacing = 1.4.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = AtelierThemeTokens.colors.secondaryText
-                                )
-                                Text(
-                                    text = "${est.formattedMegapixels} · ~${est.formattedEstimatedSize}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isParchmentLight) {
-                                        AtelierThemeTokens.colors.accentColor
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    }
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = "${est.sourceWidth}×${est.sourceHeight}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = PlayfairDisplayFamily,
-                                        color = AtelierThemeTokens.colors.secondaryText
-                                    )
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = "upscaled to",
-                                    tint = AtelierThemeTokens.colors.accentColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "${est.targetWidth}×${est.targetHeight}",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontFamily = PlayfairDisplayFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.testTag("estimated_dimensions_text")
-                                )
-                            }
-
-                            if (uiState.factor == UpscaleFactor.X16) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GridView,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (est.isMemoryCapped) {
-                                            "Tiled 4×→4× (${est.estimatedTiles} tiles) · safely capped at 4096px edge for mobile RAM"
-                                        } else {
-                                            "Tiled 4×→4× processing (${est.estimatedTiles} overlapping tiles) for peak sharpness"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AtelierThemeTokens.colors.secondaryText
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Portrait Enhance Toggle Card
-            EnhancementToggleCard(
-                icon = Icons.Rounded.FaceRetouchingNatural,
-                title = "Portrait Enhance",
-                subtitle = "Clarify eyes, restore facial detail, reduce noise, and gently smooth skin naturally.",
-                checked = uiState.portraitEnhance,
-                onCheckedChange = onPortraitToggle,
-                switchTag = "portrait_enhance_switch"
-            )
-
-            // Background Removal Toggle Card + Expandable Backdrop Controls
-            EditorialCard(
-                containerColor = if (uiState.removeBackground) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (AtelierThemeTokens.colors.isDark) 0.55f else 0.45f)
-                } else {
-                    AtelierThemeTokens.colors.elevatedCard
-                }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onBgRemovalToggle(!uiState.removeBackground) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (uiState.removeBackground) ctaAccentColor
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            tint = if (uiState.removeBackground) ctaContentColor
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Remove Background",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "One-tap cutout for transparent PNG, palette backdrop, or soft studio blur.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AtelierThemeTokens.colors.secondaryText
-                        )
-                    }
-                    Switch(
-                        checked = uiState.removeBackground,
-                        onCheckedChange = onBgRemovalToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = ctaContentColor,
-                            checkedTrackColor = ctaAccentColor
-                        ),
-                        modifier = Modifier.testTag("remove_bg_switch")
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.removeBackground,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(top = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "BACKDROP STYLE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = AtelierThemeTokens.colors.secondaryText
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            BackdropMode.entries.forEach { mode ->
-                                val selected = uiState.backdropMode == mode
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onBackdropModeSelected(mode) },
-                                    label = { Text(mode.label) },
-                                    leadingIcon = if (mode == BackdropMode.SOFT_BLUR) {
-                                        { Icon(Icons.Rounded.BlurOn, contentDescription = null, Modifier.size(16.dp)) }
-                                    } else null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ctaAccentColor,
-                                        selectedLabelColor = ctaContentColor,
-                                        selectedLeadingIconColor = ctaContentColor
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("backdrop_mode_${mode.id}")
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(visible = uiState.backdropMode == BackdropMode.SOLID_COLOR) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                BackdropPaletteColors.forEach { (label, argb) ->
-                                    val isSel = uiState.solidBackdropColor == argb
-                                    val col = Color(argb)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(col)
-                                            .border(
-                                                width = if (isSel) 2.5.dp else 1.dp,
-                                                color = if (isSel) MaterialTheme.colorScheme.onBackground
-                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                                shape = CircleShape
-                                            )
-                                            .clickable { onSolidBackdropSelected(argb) }
-                                            .testTag("backdrop_color_$label")
-                                    ) {
-                                        if (isSel) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "$label backdrop selected",
-                                                tint = if (col.luminance() > 0.45f) PaletteDeepNavy else PaletteWarmCream,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showCustomHexDialog = true },
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("custom_hex_button")
-                                ) {
-                                    Icon(Icons.Rounded.Colorize, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Hex", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Output Format & Quality Card
+            // Output Format & Quality Card (shared by both modes)
             EditorialCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -817,11 +424,7 @@ fun StudioScreen(
                                     fontFamily = PlayfairDisplayFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = if (isParchmentLight) {
-                                    AtelierThemeTokens.colors.accentColor
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                                color = ctaAccentColor
                             )
                         }
                         Slider(
@@ -845,9 +448,9 @@ fun StudioScreen(
                 }
             }
 
-            // Primary Upscale CTA
+            // Primary Action CTA
             Button(
-                onClick = onStartUpscale,
+                onClick = onStartAction,
                 enabled = uiState.selectedSource != null && !uiState.isProcessing,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -858,16 +461,20 @@ fun StudioScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
-                    .testTag("upscale_now_button")
+                    .testTag(if (isBgMode) "remove_bg_now_button" else "upscale_now_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = if (isBgMode) Icons.Rounded.AutoFixHigh else Icons.Rounded.AutoAwesome,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Upscale Now · ${uiState.engineMode.label} ${uiState.factor.badge} ${uiState.effectiveFormat.label}",
+                    text = if (isBgMode) {
+                        "Remove Background · ${uiState.effectiveFormat.label}"
+                    } else {
+                        "Upscale Now · ${uiState.factor.badge} ${uiState.effectiveFormat.label}"
+                    },
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -887,9 +494,503 @@ fun StudioScreen(
 }
 
 @Composable
+private fun StudioModeSwitchPanel(
+    activeMode: StudioToolMode,
+    onModeSelected: (StudioToolMode) -> Unit
+) {
+    val activeBg = MaterialTheme.colorScheme.primary
+    val activeFg = MaterialTheme.colorScheme.onPrimary
+
+    Surface(
+        shape = CircleShape,
+        color = AtelierThemeTokens.colors.elevatedCard,
+        border = BorderStroke(1.dp, AtelierThemeTokens.colors.cardBorder),
+        tonalElevation = 2.dp,
+        modifier = Modifier.testTag("studio_mode_switch_panel")
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            StudioToolMode.entries.forEach { mode ->
+                val selected = activeMode == mode
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) activeBg else Color.Transparent,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable { onModeSelected(mode) }
+                        .testTag("mode_tab_${mode.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (mode == StudioToolMode.UPSCALE) Icons.Rounded.AutoAwesome else Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            tint = if (selected) activeFg else AtelierThemeTokens.colors.secondaryText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) activeFg else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpscaleModeControls(
+    uiState: StudioUiState,
+    onEngineModeSelected: (UpscaleEngineMode) -> Unit,
+    onFactorSelected: (UpscaleFactor) -> Unit,
+    onSharpenLevelChanged: (Float) -> Unit,
+    onPortraitToggle: (Boolean) -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+
+    // Restoration Engine Selector
+    EditorialCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Restoration Engine",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            EditorialBadge(
+                text = uiState.engineMode.badge,
+                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            UpscaleEngineMode.entries.forEachIndexed { index, mode ->
+                val selected = uiState.engineMode == mode
+                SegmentedButton(
+                    selected = selected,
+                    onClick = { onEngineModeSelected(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = UpscaleEngineMode.entries.size
+                    ),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = accent,
+                        activeContentColor = onAccent,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                        activeBorderColor = accent,
+                        inactiveBorderColor = AtelierThemeTokens.colors.cardBorder
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("engine_segment_${mode.id}")
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = uiState.engineMode.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = AtelierThemeTokens.colors.secondaryText
+        )
+
+        Column(modifier = Modifier.padding(top = 14.dp)) {
+            val clarityLabel = when {
+                uiState.sharpenLevel < 0.40f -> "Subtle"
+                uiState.sharpenLevel < 0.65f -> "Balanced"
+                uiState.sharpenLevel < 0.85f -> "Crisp"
+                else -> "Ultra Sharp"
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "3-Scale Clarity Strength",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$clarityLabel · ${(uiState.sharpenLevel * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent
+                )
+            }
+            Slider(
+                value = uiState.sharpenLevel,
+                onValueChange = onSharpenLevelChanged,
+                valueRange = 0.2f..1.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = accent,
+                    activeTrackColor = accent
+                ),
+                modifier = Modifier.testTag("clarity_strength_slider")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Natural", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
+                Text("Razor Crisp", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
+            }
+        }
+    }
+
+    // Upscale Factor Segmented Selector + Live Dimension Readout
+    EditorialCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Upscale Factor",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            EditorialBadge(
+                text = uiState.factor.title.uppercase(),
+                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            UpscaleFactor.entries.forEachIndexed { index, factor ->
+                val selected = uiState.factor == factor
+                SegmentedButton(
+                    selected = selected,
+                    onClick = { onFactorSelected(factor) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = UpscaleFactor.entries.size
+                    ),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = accent,
+                        activeContentColor = onAccent,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                        activeBorderColor = accent,
+                        inactiveBorderColor = AtelierThemeTokens.colors.cardBorder
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("factor_segment_${factor.multiplier}x")
+                ) {
+                    Text(
+                        text = factor.badge,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = PlayfairDisplayFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = uiState.factor.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = AtelierThemeTokens.colors.secondaryText
+        )
+
+        uiState.dimensionEstimate?.let { est ->
+            Spacer(modifier = Modifier.height(16.dp))
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, AtelierThemeTokens.colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "ESTIMATED OUTPUT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = AtelierThemeTokens.colors.secondaryText
+                        )
+                        Text(
+                            text = "${est.formattedMegapixels} · ~${est.formattedEstimatedSize}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accent
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "${est.sourceWidth}×${est.sourceHeight}",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = PlayfairDisplayFamily,
+                                color = AtelierThemeTokens.colors.secondaryText
+                            )
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "upscaled to",
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "${est.targetWidth}×${est.targetHeight}",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = PlayfairDisplayFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("estimated_dimensions_text")
+                        )
+                    }
+
+                    if (uiState.factor == UpscaleFactor.X4 || uiState.factor == UpscaleFactor.X16 || est.isMemoryCapped) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GridView,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (est.isMemoryCapped) {
+                                    "Tiled memory-safe pass · capped at ${MAX_SAFE_OUTPUT_EDGE}px max edge for this device's RAM"
+                                } else {
+                                    "Tiled overlapping passes keep peak memory low while preserving razor-sharp seams"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AtelierThemeTokens.colors.secondaryText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Portrait Enhance Toggle Card
+    EnhancementToggleCard(
+        icon = Icons.Rounded.FaceRetouchingNatural,
+        title = "Portrait Enhance",
+        subtitle = "Clarify eyes, restore facial detail, reduce noise, and gently smooth skin naturally.",
+        checked = uiState.portraitEnhance,
+        onCheckedChange = onPortraitToggle,
+        switchTag = "portrait_enhance_switch"
+    )
+}
+
+@Composable
+private fun RemoveBgModeControls(
+    uiState: StudioUiState,
+    onBackdropModeSelected: (BackdropMode) -> Unit,
+    onSolidBackdropSelected: (Long) -> Unit,
+    onBgSensitivityChanged: (Float) -> Unit,
+    onOpenCustomHex: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+
+    EditorialCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Backdrop Style",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            EditorialBadge(
+                text = uiState.backdropMode.label.uppercase(),
+                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BackdropMode.entries.forEach { mode ->
+                val selected = uiState.backdropMode == mode
+                FilterChip(
+                    selected = selected,
+                    onClick = { onBackdropModeSelected(mode) },
+                    label = { Text(mode.label) },
+                    leadingIcon = if (mode == BackdropMode.SOFT_BLUR) {
+                        { Icon(Icons.Rounded.BlurOn, contentDescription = null, Modifier.size(16.dp)) }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = accent,
+                        selectedLabelColor = onAccent,
+                        selectedLeadingIconColor = onAccent
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("backdrop_mode_${mode.id}")
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = uiState.backdropMode == BackdropMode.SOLID_COLOR) {
+            Column(modifier = Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "SOLID BACKDROP COLOR",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = AtelierThemeTokens.colors.secondaryText
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BackdropPaletteColors.forEach { (label, argb) ->
+                        val isSel = uiState.solidBackdropColor == argb
+                        val col = Color(argb)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(
+                                    width = if (isSel) 2.5.dp else 1.dp,
+                                    color = if (isSel) MaterialTheme.colorScheme.onBackground
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                    shape = CircleShape
+                                )
+                                .clickable { onSolidBackdropSelected(argb) }
+                                .testTag("backdrop_color_$label")
+                        ) {
+                            if (isSel) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "$label backdrop selected",
+                                    tint = contrastingTextColor(col),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenCustomHex,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("custom_hex_button")
+                    ) {
+                        Icon(Icons.Rounded.Colorize, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Custom", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val tolLabel = when {
+            uiState.bgSensitivity < 0.35f -> "Gentle"
+            uiState.bgSensitivity < 0.65f -> "Balanced"
+            else -> "Aggressive"
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Edge Tolerance",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$tolLabel · ${(uiState.bgSensitivity * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = accent
+            )
+        }
+        Slider(
+            value = uiState.bgSensitivity,
+            onValueChange = onBgSensitivityChanged,
+            valueRange = 0.15f..0.95f,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent
+            ),
+            modifier = Modifier.testTag("bg_sensitivity_slider")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Keep more edge", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
+            Text("Tighter cutout", style = MaterialTheme.typography.labelSmall, color = AtelierThemeTokens.colors.secondaryText)
+        }
+    }
+}
+
+@Composable
 private fun SourcePreviewCard(
     source: SourceImage?,
-    removeBackground: Boolean,
+    isBgMode: Boolean,
     backdropMode: BackdropMode,
     solidBackdropColor: Long,
     onChoosePhoto: () -> Unit
@@ -950,9 +1051,9 @@ private fun SourcePreviewCard(
                         .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                         .clickable(onClick = onChoosePhoto)
                 ) {
-                    if (removeBackground && backdropMode == BackdropMode.TRANSPARENT) {
+                    if (isBgMode && backdropMode == BackdropMode.TRANSPARENT) {
                         CheckerboardBackground(modifier = Modifier.fillMaxSize())
-                    } else if (removeBackground && backdropMode == BackdropMode.SOLID_COLOR) {
+                    } else if (isBgMode && backdropMode == BackdropMode.SOLID_COLOR) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -977,7 +1078,6 @@ private fun SourcePreviewCard(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Subtle bottom scrim for legibility of floating metadata
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -1001,7 +1101,7 @@ private fun SourcePreviewCard(
                             backgroundColor = PaletteDeepNavy.copy(alpha = 0.78f),
                             contentColor = PaletteWarmCream
                         )
-                        if (removeBackground) {
+                        if (isBgMode) {
                             EditorialBadge(
                                 text = backdropMode.label.uppercase(),
                                 backgroundColor = PaletteWarmCream.copy(alpha = 0.90f),
@@ -1074,15 +1174,7 @@ private fun SampleChipCard(
     onClick: () -> Unit
 ) {
     val isPreview = LocalInspectionMode.current
-    val borderColor = if (selected) {
-        if (AtelierThemeTokens.colors.preset == AccentThemePreset.WARM_PARCHMENT && !AtelierThemeTokens.colors.isDark) {
-            AtelierThemeTokens.colors.accentColor
-        } else {
-            MaterialTheme.colorScheme.primary
-        }
-    } else {
-        AtelierThemeTokens.colors.cardBorder
-    }
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else AtelierThemeTokens.colors.cardBorder
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1135,14 +1227,12 @@ private fun EnhancementToggleCard(
     onCheckedChange: (Boolean) -> Unit,
     switchTag: String
 ) {
-    val isParchmentLight = AtelierThemeTokens.colors.preset == AccentThemePreset.WARM_PARCHMENT &&
-        !AtelierThemeTokens.colors.isDark
-    val activeAccent = if (isParchmentLight) AtelierThemeTokens.colors.accentColor else MaterialTheme.colorScheme.primary
-    val activeOnAccent = if (isParchmentLight) PaletteWarmCream else MaterialTheme.colorScheme.onPrimary
+    val activeAccent = MaterialTheme.colorScheme.primary
+    val activeOnAccent = MaterialTheme.colorScheme.onPrimary
 
     EditorialCard(
         containerColor = if (checked) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (AtelierThemeTokens.colors.isDark) 0.55f else 0.45f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             AtelierThemeTokens.colors.elevatedCard
         }

@@ -270,13 +270,30 @@ enum class UpscaleEngineMode(
     }
 }
 
-const val MAX_SAFE_OUTPUT_EDGE = 4096
+enum class StudioToolMode(val id: String, val label: String) {
+    UPSCALE("upscale", "Upscale"),
+    REMOVE_BG("remove_bg", "Remove BG")
+}
+
+fun computeSafeMaxOutputEdge(): Int {
+    val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+    return when {
+        maxHeapMb >= 512L -> 3584
+        maxHeapMb >= 384L -> 3072
+        else -> 2560
+    }
+}
+
+val MAX_SAFE_OUTPUT_EDGE: Int
+    get() = computeSafeMaxOutputEdge()
 
 data class UpscaleRequest(
     val source: SourceImage,
+    val toolMode: StudioToolMode = StudioToolMode.UPSCALE,
     val factor: UpscaleFactor,
     val engineMode: UpscaleEngineMode = UpscaleEngineMode.LANCZOS_CLARITY,
     val sharpenLevel: Float = 0.72f,
+    val bgSensitivity: Float = 0.55f,
     val portraitEnhance: Boolean,
     val removeBackground: Boolean,
     val backdropMode: BackdropMode,
