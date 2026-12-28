@@ -1,0 +1,134 @@
+name: Build & Release Signed APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g., v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Build Signed Installable APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Configure release signing keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/my-upload-key.jks"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "permanent=true" >> "$GITHUB_OUTPUT"
+            echo "Using repository upload keystore for release signing."
+          else
+            # Generate a valid RSA-2048 keystore so the APK is fully signed and click-to-install
+            TEMP_PASS="atelier-release-key-$(date +%s)"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$TEMP_PASS" \
+              -keypass "$TEMP_PASS" \
+              -dname "CN=Atelier Upscale, O=Atelier Studio, C=US"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "permanent=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No permanent keystore secrets configured. Generated a fresh signing key so this APK is fully signed and installable. Add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in Settings -> Secrets and variables -> Actions to keep the same signature across updates."
+          fi
+
+      - name: Build signed release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature & prepare release file
+        id: artifact
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag_name }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v1.0.${{ github.run_number }}"
+          fi
+
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$SRC_APK" ]; then
+            echo "::error::Expected release APK not found at $SRC_APK"
+            exit 1
+          fi
+
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$SRC_APK"
+          else
+            echo "apksigner not found; skipping explicit verification step."
+          fi
+
+          mkdir -p release-apk
+          OUT_APK="release-apk/AtelierUpscale-${TAG}.apk"
+          cp "$SRC_APK" "$OUT_APK"
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
+          echo "apk_name=AtelierUpscale-${TAG}.apk" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_APK"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AtelierUpscale-${{ steps.artifact.outputs.tag }}-apk
+          path: ${{ steps.artifact.outputs.apk_path }}
+
+      - name: Publish signed APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.artifact.outputs.tag }}
+          name: Atelier Upscale ${{ steps.artifact.outputs.tag }}
+          make_latest: "true"
+          generate_release_notes: true
+          files: ${{ steps.artifact.outputs.apk_path }}
+          body: |
+            ## Atelier Upscale ${{ steps.artifact.outputs.tag }}
+
+            Download **`${{ steps.artifact.outputs.apk_name }}`** below, tap it on your Android device to install, and run immediately (100% offline — no account, no cloud, no API key required).
+
+            ### Signing Status
+            ${{ steps.signing.outputs.permanent == 'true' && 'Signed with your permanent repository upload keystore (`upload` alias). Seamless in-place updates enabled.' || 'Signed with a freshly generated RSA-2048 keystore (`upload` alias) so this APK is fully signed and click-to-install. To update an already-installed version without uninstalling first, add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` under **Settings → Secrets and variables → Actions**.' }}
