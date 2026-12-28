@@ -74,19 +74,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.core.upscale.BackdropMode
-import com.example.core.upscale.BuiltInSamplePhotos
 import com.example.core.upscale.MAX_SAFE_OUTPUT_EDGE
 import com.example.core.upscale.OutputFormat
-import com.example.core.upscale.SamplePhoto
 import com.example.core.upscale.SourceImage
 import com.example.core.upscale.StudioToolMode
 import com.example.core.upscale.UpscaleEngineMode
@@ -109,7 +106,6 @@ import kotlin.math.roundToInt
 fun StudioScreen(
     uiState: StudioUiState,
     onPickImageUri: (android.net.Uri) -> Unit,
-    onSelectSample: (SamplePhoto) -> Unit,
     onToolModeSelected: (StudioToolMode) -> Unit,
     onEngineModeSelected: (UpscaleEngineMode) -> Unit,
     onFactorSelected: (UpscaleFactor) -> Unit,
@@ -284,33 +280,6 @@ fun StudioScreen(
                     )
                 }
             )
-
-            // Quick-try Editorial Sample Strip
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "OR TRY A STUDIO SAMPLE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.6.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = AtelierThemeTokens.colors.secondaryText
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    BuiltInSamplePhotos.forEach { sample ->
-                        val isSelected = (uiState.selectedSource as? SourceImage.LocalDrawable)?.resId == sample.resId
-                        SampleChipCard(
-                            sample = sample,
-                            selected = isSelected,
-                            onClick = { onSelectSample(sample) }
-                        )
-                    }
-                }
-            }
 
             // Mode-Specific Controls
             AnimatedContent(
@@ -995,7 +964,6 @@ private fun SourcePreviewCard(
     solidBackdropColor: Long,
     onChoosePhoto: () -> Unit
 ) {
-    val isPreview = LocalInspectionMode.current
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = AtelierThemeTokens.colors.elevatedCard,
@@ -1036,8 +1004,37 @@ private fun SourcePreviewCard(
                 Text(
                     text = "Select any portrait, print scan, or artwork directly from your device.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AtelierThemeTokens.colors.secondaryText
+                    color = AtelierThemeTokens.colors.secondaryText,
+                    textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onChoosePhoto)
+                        .testTag("choose_photo_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Pick from Gallery",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
             }
         } else {
             val previewRatio = (source.width.toFloat() / source.height.coerceAtLeast(1))
@@ -1062,18 +1059,12 @@ private fun SourcePreviewCard(
                     }
 
                     val model: Any = when (source) {
-                        is SourceImage.LocalDrawable -> source.resId
                         is SourceImage.PickerUri -> source.uri
                     }
-                    val fallbackPainter = if (isPreview && source is SourceImage.LocalDrawable) {
-                        painterResource(source.resId)
-                    } else null
 
                     AsyncImage(
                         model = model,
                         contentDescription = source.label,
-                        placeholder = fallbackPainter,
-                        error = fallbackPainter,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1162,57 +1153,6 @@ private fun SourcePreviewCard(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SampleChipCard(
-    sample: SamplePhoto,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val isPreview = LocalInspectionMode.current
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else AtelierThemeTokens.colors.cardBorder
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = AtelierThemeTokens.colors.elevatedCard,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("sample_card_${sample.id}")
-    ) {
-        Row(
-            modifier = Modifier.padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val fallbackPainter = if (isPreview) painterResource(sample.resId) else null
-            AsyncImage(
-                model = sample.resId,
-                contentDescription = sample.label,
-                placeholder = fallbackPainter,
-                error = fallbackPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            Column(modifier = Modifier.padding(end = 10.dp)) {
-                Text(
-                    text = sample.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (selected) "Active" else "Sample",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AtelierThemeTokens.colors.secondaryText
-                )
             }
         }
     }

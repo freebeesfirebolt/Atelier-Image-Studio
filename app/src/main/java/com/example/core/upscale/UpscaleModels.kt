@@ -1,8 +1,6 @@
 package com.example.core.upscale
 
 import android.net.Uri
-import androidx.annotation.DrawableRes
-import com.example.R
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -107,13 +105,6 @@ sealed interface SourceImage {
     val width: Int
     val height: Int
 
-    data class LocalDrawable(
-        @DrawableRes val resId: Int,
-        override val label: String,
-        override val width: Int,
-        override val height: Int
-    ) : SourceImage
-
     data class PickerUri(
         val uri: Uri,
         override val label: String,
@@ -121,36 +112,6 @@ sealed interface SourceImage {
         override val height: Int
     ) : SourceImage
 }
-
-data class SamplePhoto(
-    val id: String,
-    val label: String,
-    @DrawableRes val resId: Int,
-    val aspectRatio: Float,
-    val defaultPortraitEnhance: Boolean = false
-)
-
-val BuiltInSamplePhotos: List<SamplePhoto> = listOf(
-    SamplePhoto(
-        id = "portrait",
-        label = "Portrait",
-        resId = R.drawable.img_studio_portrait,
-        aspectRatio = 3f / 4f,
-        defaultPortraitEnhance = true
-    ),
-    SamplePhoto(
-        id = "architecture",
-        label = "Colonnade",
-        resId = R.drawable.img_sample_architecture,
-        aspectRatio = 4f / 3f
-    ),
-    SamplePhoto(
-        id = "botanical",
-        label = "Botanical",
-        resId = R.drawable.img_sample_botanical,
-        aspectRatio = 4f / 3f
-    )
-)
 
 data class OutputDimensionEstimate(
     val sourceWidth: Int,

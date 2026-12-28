@@ -225,7 +225,6 @@ private fun AtelierAppShell(viewModel: AtelierViewModel) {
                             AtelierTab.STUDIO -> StudioScreen(
                                 uiState = studioState,
                                 onPickImageUri = viewModel::selectPickerUri,
-                                onSelectSample = viewModel::selectSamplePhoto,
                                 onToolModeSelected = viewModel::setToolMode,
                                 onEngineModeSelected = viewModel::setEngineMode,
                                 onFactorSelected = viewModel::setFactor,

@@ -5,12 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.upscale.BackdropMode
-import com.example.core.upscale.BuiltInSamplePhotos
 import com.example.core.upscale.MediaExportHelper
 import com.example.core.upscale.OnDeviceUpscaleEngine
 import com.example.core.upscale.OutputDimensionEstimate
 import com.example.core.upscale.OutputFormat
-import com.example.core.upscale.SamplePhoto
 import com.example.core.upscale.SourceImage
 import com.example.core.upscale.StudioToolMode
 import com.example.core.upscale.UpscaleEngine
@@ -131,7 +129,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     quality = initialSettings.defaultQuality
                 )
             }
-            selectSamplePhoto(BuiltInSamplePhotos.first(), autoSetPortrait = true)
         }
     }
 
@@ -152,26 +149,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectTab(tab: AtelierTab) {
         _activeTab.value = tab
-    }
-
-    fun selectSamplePhoto(sample: SamplePhoto, autoSetPortrait: Boolean = true) {
-        viewModelScope.launch {
-            val (w, h) = withContext(Dispatchers.IO) {
-                MediaExportHelper.readDrawableDimensions(getApplication(), sample.resId)
-            }
-            _studioState.update {
-                it.copy(
-                    selectedSource = SourceImage.LocalDrawable(
-                        resId = sample.resId,
-                        label = sample.label,
-                        width = w,
-                        height = h
-                    ),
-                    portraitEnhance = if (autoSetPortrait) sample.defaultPortraitEnhance else it.portraitEnhance,
-                    errorMessage = null
-                )
-            }
-        }
     }
 
     fun selectPickerUri(uri: Uri) {

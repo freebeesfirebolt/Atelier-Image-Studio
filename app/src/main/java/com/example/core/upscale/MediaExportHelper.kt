@@ -99,11 +99,4 @@ object MediaExportHelper {
             null
         }
     }
-
-    fun readDrawableDimensions(context: Context, resId: Int): Pair<Int, Int> {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeResource(context.resources, resId, opts)
-        return (if (opts.outWidth > 0) opts.outWidth else 1080) to
-            (if (opts.outHeight > 0) opts.outHeight else 1080)
-    }
 }

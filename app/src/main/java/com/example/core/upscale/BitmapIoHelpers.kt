@@ -15,18 +15,6 @@ object BitmapIoHelpers {
 
     fun decodeSourceBitmap(context: Context, source: SourceImage, maxDecodeEdge: Int = 1600): Bitmap {
         return when (source) {
-            is SourceImage.LocalDrawable -> {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeResource(context.resources, source.resId, bounds)
-                val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDecodeEdge)
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                BitmapFactory.decodeResource(context.resources, source.resId, opts)
-                    ?: error("Unable to decode bundled sample image")
-            }
-
             is SourceImage.PickerUri -> {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(source.uri)?.use { stream ->
